@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO;
+using System.Reflection;
 using System.Text.Json;
 using System.Windows.Automation;
 using BatteryHelper.Core;
@@ -20,10 +21,18 @@ internal sealed class OccupancyWorker : IDisposable
             lock (_processLock) {
                 if (_process is null || _process.HasExited) {
                     _process?.Dispose();
-                    var start = new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false, CreateNoWindow = true,
+                    var executable = Environment.ProcessPath ?? throw new InvalidOperationException("Cannot locate the current executable.");
+                    var start = new ProcessStartInfo(executable) { UseShellExecute = false, CreateNoWindow = true,
                         RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true };
+                    // `dotnet BatteryHelper.dll` is used for development and previews;
+                    // the managed entry assembly must be passed through in that case.
+                    if (string.Equals(Path.GetFileNameWithoutExtension(executable), "dotnet", StringComparison.OrdinalIgnoreCase)) {
+                        var assembly = Assembly.GetEntryAssembly()?.Location;
+                        if (string.IsNullOrEmpty(assembly)) throw new InvalidOperationException("Cannot locate the assembly for the occupancy helper.");
+                        start.ArgumentList.Add(assembly);
+                    }
                     start.ArgumentList.Add("--occupancy-worker");
-                    _process = Process.Start(start)!;
+                    _process = Process.Start(start) ?? throw new InvalidOperationException("Cannot start occupancy helper.");
                 }
                 process = _process;
             }
@@ -35,8 +44,8 @@ internal sealed class OccupancyWorker : IDisposable
             var line = await process.StandardOutput.ReadLineAsync(deadline.Token).AsTask().WaitAsync(deadline.Token);
             if (line is null || line.Length > 65536) throw new IOException("Invalid occupancy response.");
             return JsonSerializer.Deserialize<PixelRect[]>(line) ?? [];
-        } catch (Exception error) when (error is IOException or OperationCanceledException or InvalidOperationException or JsonException or System.ComponentModel.Win32Exception) {
-            Lifecycle.Log($"taskbar query restarted: {error.GetType().Name}"); Restart(); return [];
+        } catch (Exception error) {
+            Lifecycle.Log($"taskbar query restarted: {error.GetType().Name}: {error.Message}"); Restart(); return [];
         } finally { _gate.Release(); }
     }
     public void Restart()
@@ -51,6 +60,8 @@ internal sealed class OccupancyWorker : IDisposable
     public void Dispose() => Restart();
     public static void Run() => Task.Run(() => {
         // All UIA calls stay on a worker process MTA thread, with no live UI of its own.
+        // Any provider failure is contained per request so the long-lived helper does
+        // not exit and force the display to fall back to a stale cache.
         while (Console.ReadLine() is { } line) {
             var rectangles = new List<PixelRect>();
             try {
@@ -67,8 +78,11 @@ internal sealed class OccupancyWorker : IDisposable
                     if (child.Current.IsOffscreen || rect.IsEmpty || rect.Width < 1 || rect.Height < 1) continue;
                     rectangles.Add(new((int)Math.Floor(rect.Left), (int)Math.Floor(rect.Top), (int)Math.Ceiling(rect.Right), (int)Math.Ceiling(rect.Bottom)));
                 }
-            } catch (Exception error) when (error is ElementNotAvailableException or InvalidOperationException or System.Runtime.InteropServices.COMException) { }
-            Console.WriteLine(JsonSerializer.Serialize(rectangles)); Console.Out.Flush();
+            } catch (Exception error) when (error is ElementNotAvailableException or InvalidOperationException or System.Runtime.InteropServices.COMException or ArgumentException or UnauthorizedAccessException) { }
+            catch (Exception) { }
+            try {
+                Console.WriteLine(JsonSerializer.Serialize(rectangles)); Console.Out.Flush();
+            } catch (IOException) { return; }
         }
     }).GetAwaiter().GetResult();
 }

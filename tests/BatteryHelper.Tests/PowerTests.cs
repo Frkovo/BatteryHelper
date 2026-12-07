@@ -31,16 +31,22 @@ public sealed class PowerTests
         var display = PowerPresentation.From(Snapshot(SupplyState.Charging) with { InputPower = Power(65.2) }, Now);
         Assert.Equal("输入", display.Label); Assert.Equal("65.2 W", display.Value);
     }
-    [Fact] public void NoBatteryPreservesCpuGpuAndDoesNotInventTotal()
+    [Fact] public void NoBatteryShowsMarkedEstimate()
     {
         var display = PowerPresentation.From(Snapshot(SupplyState.NoBattery), Now);
-        Assert.Equal("总功率", display.Label); Assert.Equal("— W", display.Value);
+        Assert.Equal("整机", display.Label); Assert.Equal("≈18.9 W", display.Value); // 12.4 W + default overhead
         Assert.Equal("12.4 W", display.CpuValue); Assert.Equal("6.8 W", display.GpuValue);
     }
-    [Fact] public void IdleShowsStatusWithoutPretendingInputZero()
+    [Fact] public void IdleShowsMarkedEstimateInsteadOfZero()
     {
         var display = PowerPresentation.From(Snapshot(SupplyState.ExternalPowerIdle), Now);
-        Assert.Equal("未充电", display.Label); Assert.Equal("", display.Value);
+        Assert.Equal("接电", display.Label); Assert.Equal("≈18.9 W", display.Value);
+    }
+    [Fact] public void ChargeLimitTrickleIsShownAsPluggedInEstimate()
+    {
+        var display = PowerPresentation.From(Snapshot(SupplyState.Charging) with { BatteryPower = Power(0) }, Now);
+        Assert.Equal("接电", display.Label); Assert.Equal("≈18.9 W", display.Value);
+        Assert.Equal("plug", display.Icon);
     }
     [Fact] public void ZeroSensorReadingIsValid() => Assert.Equal("0.0 W", PowerPresentation.Format(Power(0)));
     [Fact] public void OldSampleClearsStateAndAllReadings()

@@ -26,27 +26,44 @@ public sealed record PowerSnapshot(DateTimeOffset SampledAt, BatteryPresence Bat
     SupplyState Supply, bool? ExternalPower, double? BatteryPercent,
     PowerReading BatteryPower, PowerReading InputPower, PowerReading CpuPower,
     PowerReading GpuPower, string? StateReason = null,
-    PowerReading? CpuPackagePower = null, PowerReading? IntegratedGpuPower = null)
+    PowerReading? CpuPackagePower = null, PowerReading? IntegratedGpuPower = null,
+    bool? GpuIsIntegrated = null, string? PrimaryGpuHardwareId = null,
+    HardwareInfo[]? Hardware = null, SensorReading[]? Sensors = null,
+    int SchemaVersion = 1, PlatformOverhead? Overhead = null)
 {
     public static PowerSnapshot Empty(string reason) => new(DateTimeOffset.UtcNow,
         BatteryPresence.Unknown, SupplyState.Unknown, null, null,
         PowerReading.Missing("Windows 电池接口", "电池", reason),
         PowerReading.Missing("整机输入", "整机输入", reason),
         PowerReading.Missing("CPU", "CPU 封装", reason),
-        PowerReading.Missing("GPU", "GPU", reason), reason);
+        PowerReading.Missing("GPU", "GPU", reason), reason,
+        Hardware: [], Sensors: [], SchemaVersion: Protocol.SchemaVersion);
 
-    public PowerSnapshot Fresh(DateTimeOffset now) => this with {
-        Supply = now - SampledAt > TimeSpan.FromSeconds(5) ? SupplyState.Unknown : Supply,
-        BatteryPercent = now - SampledAt > TimeSpan.FromSeconds(5) ? null : BatteryPercent,
-        StateReason = now - SampledAt > TimeSpan.FromSeconds(5) ? "采集连接已超过 5 秒未更新。" : StateReason,
-        BatteryPower = BatteryPower.Fresh(now), InputPower = InputPower.Fresh(now),
-        CpuPower = CpuPower.Fresh(now), GpuPower = GpuPower.Fresh(now),
-        CpuPackagePower = CpuPackagePower?.Fresh(now), IntegratedGpuPower = IntegratedGpuPower?.Fresh(now)
-    };
+    public PowerSnapshot Fresh(DateTimeOffset now)
+    {
+        var stale = now - SampledAt > TimeSpan.FromSeconds(5);
+        var slow = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var hardware in Hardware ?? [])
+            if (hardware.Role is HardwareRole.Motherboard or HardwareRole.Memory or HardwareRole.Storage or HardwareRole.Network)
+                slow.Add(hardware.Id);
+        var sensors = Sensors?.Select(sensor => sensor.Fresh(now,
+            slow.Contains(sensor.HardwareId) ? TimeSpan.FromSeconds(15) : TimeSpan.FromSeconds(5))).ToArray();
+        return this with {
+            Supply = stale ? SupplyState.Unknown : Supply,
+            BatteryPercent = stale ? null : BatteryPercent,
+            StateReason = stale ? "采集连接已超过 5 秒未更新。" : StateReason,
+            BatteryPower = BatteryPower.Fresh(now), InputPower = InputPower.Fresh(now),
+            CpuPower = CpuPower.Fresh(now), GpuPower = GpuPower.Fresh(now),
+            CpuPackagePower = CpuPackagePower?.Fresh(now), IntegratedGpuPower = IntegratedGpuPower?.Fresh(now),
+            Sensors = sensors,
+        };
+    }
 }
 
 public static class Protocol
 {
     public const string PipeName = "BatteryHelper.Power.v1";
-    public const int MaxMessageLength = 65536;
+    public const int MaxMessageLength = 1024 * 1024;
+    public const int MaxSensors = 512;
+    public const int SchemaVersion = 2;
 }

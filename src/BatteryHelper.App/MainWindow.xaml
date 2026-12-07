@@ -1,0 +1,426 @@
+<Window x:Class="BatteryHelper.App.MainWindow"
+        x:ClassModifier="internal"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:BatteryHelper.App"
+        Title="BatteryHelper · 硬件监控"
+        Width="980" Height="720" MinWidth="560" MinHeight="360"
+        WindowStartupLocation="CenterScreen"
+        FontFamily="Segoe UI" FontSize="13"
+        Background="{DynamicResource BackgroundBrush}"
+        Foreground="{DynamicResource TextBrush}">
+  <Window.Resources>
+    <FontFamily x:Key="NumberFont">Segoe UI Variable Display, Segoe UI</FontFamily>
+    <Style x:Key="NavItem" TargetType="ListBoxItem">
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+      <Setter Property="FontSize" Value="13.5"/>
+      <Setter Property="Margin" Value="10,2"/>
+      <Setter Property="Padding" Value="14,10"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ListBoxItem">
+            <Border x:Name="Bd" Background="Transparent" BorderBrush="Transparent" BorderThickness="1"
+                    CornerRadius="8" Padding="{TemplateBinding Padding}">
+              <ContentPresenter/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource PanelBrush}"/>
+              </Trigger>
+              <Trigger Property="IsSelected" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource PanelBrush}"/>
+                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="SectionTitle" TargetType="TextBlock">
+      <Setter Property="FontSize" Value="15"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Margin" Value="0,20,0,10"/>
+    </Style>
+    <Style x:Key="Muted" TargetType="TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+      <Setter Property="FontSize" Value="11.5"/>
+      <Setter Property="TextWrapping" Value="Wrap"/>
+    </Style>
+    <Style x:Key="Card" TargetType="Border">
+      <Setter Property="Background" Value="{DynamicResource PanelBrush}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="CornerRadius" Value="12"/>
+      <Setter Property="Padding" Value="16"/>
+    </Style>
+    <Style x:Key="FieldLabel" TargetType="TextBlock">
+      <Setter Property="FontSize" Value="12"/>
+      <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+      <Setter Property="Margin" Value="0,0,0,5"/>
+    </Style>
+    <Style TargetType="ListViewItem">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+      <Setter Property="Padding" Value="4,5"/>
+      <Setter Property="ToolTip" Value="{Binding Source}"/>
+      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ListViewItem">
+            <Border Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+              <GridViewRowPresenter Columns="{TemplateBinding GridView.ColumnCollection}"
+                                    Content="{TemplateBinding Content}"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter Property="Background" Value="{DynamicResource PanelBrush}"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="GridViewColumnHeader">
+      <Setter Property="Background" Value="{DynamicResource PanelBrush}"/>
+      <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
+      <Setter Property="BorderThickness" Value="0,0,0,1"/>
+      <Setter Property="Padding" Value="8,7"/>
+      <Setter Property="HorizontalContentAlignment" Value="Left"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+    </Style>
+    <Style TargetType="TextBox">
+      <Setter Property="Background" Value="{DynamicResource PanelBrush}"/>
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
+      <Setter Property="Padding" Value="7,5"/>
+      <Setter Property="CaretBrush" Value="{DynamicResource TextBrush}"/>
+    </Style>
+    <Style TargetType="CheckBox">
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+      <Setter Property="Margin" Value="0,0,18,8"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
+    </Style>
+    <Style TargetType="ComboBox">
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+      <Setter Property="Background" Value="{DynamicResource PanelBrush}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
+      <Setter Property="Padding" Value="7,4"/>
+      <Setter Property="Margin" Value="0,0,12,8"/>
+      <Setter Property="ItemContainerStyle">
+        <Setter.Value>
+          <Style TargetType="ComboBoxItem">
+            <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+            <Setter Property="Background" Value="{DynamicResource PanelBrush}"/>
+            <Setter Property="Padding" Value="8,5"/>
+            <Setter Property="Template">
+              <Setter.Value>
+                <ControlTemplate TargetType="ComboBoxItem">
+                  <Border x:Name="Bd" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+                    <ContentPresenter/>
+                  </Border>
+                  <ControlTemplate.Triggers>
+                    <Trigger Property="IsHighlighted" Value="True">
+                      <Setter TargetName="Bd" Property="Background" Value="{DynamicResource BorderBrush}"/>
+                    </Trigger>
+                    <Trigger Property="IsSelected" Value="True">
+                      <Setter TargetName="Bd" Property="Background" Value="{DynamicResource BorderBrush}"/>
+                    </Trigger>
+                  </ControlTemplate.Triggers>
+                </ControlTemplate>
+              </Setter.Value>
+            </Setter>
+          </Style>
+        </Setter.Value>
+      </Setter>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ComboBox">
+            <Grid>
+              <ToggleButton x:Name="Toggle" Focusable="False" ClickMode="Press"
+                            IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
+                <ToggleButton.Template>
+                  <ControlTemplate TargetType="ToggleButton">
+                    <Border Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderBrush}"
+                            BorderThickness="1" CornerRadius="4">
+                      <Grid>
+                        <Grid.ColumnDefinitions>
+                          <ColumnDefinition Width="*"/>
+                          <ColumnDefinition Width="22"/>
+                        </Grid.ColumnDefinitions>
+                        <ContentPresenter Margin="8,4" VerticalAlignment="Center"
+                                          Content="{Binding SelectionBoxItem, RelativeSource={RelativeSource AncestorType=ComboBox}}"
+                                          ContentTemplate="{Binding SelectionBoxItemTemplate, RelativeSource={RelativeSource AncestorType=ComboBox}}"/>
+                        <Path Grid.Column="1" Data="M 0 0 L 4 4 L 8 0" Stroke="{DynamicResource MutedBrush}"
+                              StrokeThickness="1.2" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                      </Grid>
+                    </Border>
+                  </ControlTemplate>
+                </ToggleButton.Template>
+              </ToggleButton>
+              <Popup x:Name="PART_Popup" IsOpen="{TemplateBinding IsDropDownOpen}" Placement="Bottom"
+                     AllowsTransparency="True" Focusable="False" StaysOpen="False" PopupAnimation="Fade">
+                <Border Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderBrush}"
+                        BorderThickness="1" CornerRadius="6"
+                        MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}"
+                        MaxHeight="{TemplateBinding MaxDropDownHeight}">
+                  <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Contained"/>
+                  </ScrollViewer>
+                </Border>
+              </Popup>
+            </Grid>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="Button">
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+      <Setter Property="Background" Value="{DynamicResource PanelBrush}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
+      <Setter Property="Padding" Value="12,6"/>
+      <Setter Property="Margin" Value="0,0,8,8"/>
+      <Setter Property="Cursor" Value="Hand"/>
+    </Style>
+  </Window.Resources>
+
+  <Grid>
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto"/>
+      <RowDefinition Height="*"/>
+      <RowDefinition Height="Auto"/>
+    </Grid.RowDefinitions>
+
+    <Grid Grid.Row="0" Margin="22,18,22,10">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="*"/>
+        <ColumnDefinition Width="Auto"/>
+      </Grid.ColumnDefinitions>
+      <StackPanel>
+        <TextBlock Text="BatteryHelper" FontSize="24" FontWeight="SemiBold"/>
+        <TextBlock x:Name="HeaderSubtitle" Style="{StaticResource Muted}" Margin="0,4,0,0"
+                   Text="本地硬件遥测 · 每秒刷新"/>
+      </StackPanel>
+      <Border Grid.Column="1" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderBrush}"
+              BorderThickness="1" CornerRadius="20" Padding="14,8" VerticalAlignment="Center">
+        <StackPanel Orientation="Horizontal">
+          <Ellipse x:Name="StatusDot" Width="8" Height="8" Fill="{DynamicResource AccentBrush}" Margin="0,0,8,0" VerticalAlignment="Center"/>
+          <TextBlock x:Name="StatusPillText" Text="正在连接采集服务" FontSize="12" MaxWidth="260" TextTrimming="CharacterEllipsis"/>
+        </StackPanel>
+      </Border>
+    </Grid>
+
+    <Grid Grid.Row="1" Margin="12,0,16,0">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition x:Name="NavColumn" Width="184"/>
+        <ColumnDefinition Width="*"/>
+      </Grid.ColumnDefinitions>
+      <ListBox x:Name="Nav" Grid.Column="0" SelectedIndex="0" Background="Transparent" BorderThickness="0"
+               ItemContainerStyle="{StaticResource NavItem}" SelectionChanged="OnNavChanged">
+        <ListBoxItem Content="总览"/>
+        <ListBoxItem Content="传感器"/>
+        <ListBoxItem Content="显示"/>
+        <ListBoxItem Content="诊断"/>
+      </ListBox>
+      <Grid Grid.Column="1">
+        <ScrollViewer x:Name="OverviewPanel" VerticalScrollBarVisibility="Auto">
+          <StackPanel Margin="8,0,12,20">
+            <Border Style="{StaticResource Card}" Padding="22,18" Margin="0,0,12,12">
+              <Grid>
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*"/>
+                  <ColumnDefinition Width="28"/>
+                  <ColumnDefinition Width="240"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel>
+                  <StackPanel Orientation="Horizontal">
+                    <TextBlock x:Name="HeroTitle" Text="整机功耗" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource MutedBrush}"/>
+                    <Border x:Name="HeroBadge" BorderBrush="{DynamicResource BorderBrush}"
+                            BorderThickness="1" CornerRadius="9" Padding="7,1" Margin="8,0,0,0" VerticalAlignment="Center">
+                      <TextBlock x:Name="HeroBadgeText" Text="估算" FontSize="10.5" Foreground="{DynamicResource MutedBrush}"/>
+                    </Border>
+                  </StackPanel>
+                  <TextBlock Margin="0,4,0,0">
+                    <Run x:Name="HeroValue" Text="—" FontFamily="{StaticResource NumberFont}" FontSize="46" FontWeight="SemiBold"
+                         Typography.NumeralAlignment="Tabular"/><Run x:Name="HeroUnit" Text=" W" FontSize="20"
+                         Foreground="{DynamicResource MutedBrush}"/>
+                  </TextBlock>
+                  <TextBlock x:Name="HeroDetail" Style="{StaticResource Muted}" FontSize="12"/>
+                  <local:Sparkline x:Name="HeroSpark" Height="52" Margin="0,12,0,0" ZeroBased="True"/>
+                </StackPanel>
+                <Border Grid.Column="1" Width="1" Margin="13,4" Background="{DynamicResource BorderBrush}"/>
+                <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                  <TextBlock x:Name="BreakdownTitle" Text="组成" Style="{StaticResource FieldLabel}" Margin="0,0,0,8"/>
+                  <ItemsControl x:Name="Breakdown">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate>
+                        <Grid Margin="0,0,0,7">
+                          <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                          </Grid.ColumnDefinitions>
+                          <TextBlock Text="{Binding Label}" FontSize="12.5"/>
+                          <TextBlock Grid.Column="1" Text="{Binding Value}" FontSize="12.5" FontFamily="{StaticResource NumberFont}"
+                                     Typography.NumeralAlignment="Tabular" Foreground="{Binding Brush}"/>
+                        </Grid>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                  <TextBlock x:Name="HeroNote" Style="{StaticResource Muted}" FontSize="11" Margin="0,4,0,0"/>
+                </StackPanel>
+              </Grid>
+            </Border>
+            <UniformGrid x:Name="CardGrid" Columns="3"/>
+            <TextBlock Style="{StaticResource Muted}" Margin="4,6,16,0"
+                       Text="缺失的传感器显示为 —，悬停可查看原因；不会用 0 或旧值代替。"/>
+          </StackPanel>
+        </ScrollViewer>
+
+        <Grid x:Name="SensorsPanel" Visibility="Collapsed">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+          </Grid.RowDefinitions>
+          <WrapPanel Grid.Row="0" Margin="8,4,8,10">
+            <Grid Width="280" Margin="0,0,12,8">
+              <TextBox x:Name="SearchBox" TextChanged="OnSearchChanged" ToolTip="按名称、硬件或分组搜索"/>
+              <TextBlock x:Name="SearchPlaceholder" Text="搜索名称 / 硬件 / 分组" IsHitTestVisible="False"
+                         Foreground="{DynamicResource MutedBrush}" Margin="9,0,0,0" VerticalAlignment="Center"/>
+            </Grid>
+            <CheckBox x:Name="AvailableOnly" Content="仅显示可用" Checked="OnFilterChanged" Unchecked="OnFilterChanged"/>
+            <Button Content="重置最小/最大" Click="OnResetMinMax"/>
+            <TextBlock x:Name="SensorCountText" Style="{StaticResource Muted}" VerticalAlignment="Center" Margin="8,0,0,8"/>
+          </WrapPanel>
+          <ListView x:Name="SensorList" Grid.Row="1" ItemsSource="{Binding SensorsView}"
+                    Background="Transparent" BorderThickness="0"
+                    PreviewMouseRightButtonDown="OnSensorRightClick"
+                    VirtualizingPanel.IsVirtualizing="True"
+                    VirtualizingPanel.IsVirtualizingWhenGrouping="True"
+                    ScrollViewer.CanContentScroll="True"
+                    ScrollViewer.HorizontalScrollBarVisibility="Auto">
+            <ListView.ContextMenu>
+              <ContextMenu>
+                <MenuItem Header="固定到第一行" Click="OnPinLine1"/>
+                <MenuItem Header="固定到第二行" Click="OnPinLine2"/>
+              </ContextMenu>
+            </ListView.ContextMenu>
+            <ListView.GroupStyle>
+              <GroupStyle>
+                <GroupStyle.HeaderTemplate>
+                  <DataTemplate>
+                    <Border Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderBrush}"
+                            BorderThickness="0,0,0,1" Padding="8,7" Margin="0,10,0,2" CornerRadius="5">
+                      <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}"/>
+                    </Border>
+                  </DataTemplate>
+                </GroupStyle.HeaderTemplate>
+              </GroupStyle>
+            </ListView.GroupStyle>
+            <ListView.View>
+              <GridView>
+                <GridViewColumn Header="项目" Width="205" DisplayMemberBinding="{Binding Name}"/>
+                <GridViewColumn Header="当前" Width="115" DisplayMemberBinding="{Binding ValueText}"/>
+                <GridViewColumn Header="最小" Width="95" DisplayMemberBinding="{Binding MinText}"/>
+                <GridViewColumn Header="最大" Width="95" DisplayMemberBinding="{Binding MaxText}"/>
+                <GridViewColumn Header="单位" Width="58" DisplayMemberBinding="{Binding Unit}"/>
+                <GridViewColumn Header="状态" Width="68" DisplayMemberBinding="{Binding StatusText}"/>
+                <GridViewColumn Header="更新" Width="62" DisplayMemberBinding="{Binding AgeText}"/>
+                <GridViewColumn Header="来源" Width="190" DisplayMemberBinding="{Binding SourceShort}"/>
+              </GridView>
+            </ListView.View>
+          </ListView>
+        </Grid>
+
+        <ScrollViewer x:Name="DisplayPanel" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+          <StackPanel Margin="8,0,12,20">
+            <TextBlock Text="任务栏预览" Style="{StaticResource SectionTitle}" Margin="0,4,0,10"/>
+            <Border Background="{DynamicResource PreviewBarBrush}" CornerRadius="9" Padding="16">
+              <local:TaskbarPreview x:Name="Preview" HorizontalAlignment="Left"/>
+            </Border>
+            <TextBlock x:Name="PreviewDetail" Style="{StaticResource Muted}" Margin="2,8,0,0"/>
+            <TextBlock Text="显示模式" Style="{StaticResource SectionTitle}"/>
+            <WrapPanel x:Name="ModePanel"/>
+            <TextBlock Text="显示内容（修改任意一行后自动切换到自定义）" Style="{StaticResource SectionTitle}"/>
+            <StackPanel x:Name="LineEditor"/>
+            <TextBlock Text="轮播" Style="{StaticResource SectionTitle}"/>
+            <WrapPanel>
+              <CheckBox x:Name="CycleCheck" Content="启用轮播" Checked="OnCycleChanged" Unchecked="OnCycleChanged"/>
+              <TextBlock Text="间隔" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" Margin="6,0,8,8"/>
+              <ComboBox x:Name="CycleSecondsBox" Width="90" SelectionChanged="OnCycleSecondsChanged"/>
+            </WrapPanel>
+            <WrapPanel x:Name="CycleModesPanel" Margin="0,0,0,4"/>
+            <TextBlock Text="布局与外观" Style="{StaticResource SectionTitle}"/>
+            <WrapPanel>
+              <StackPanel Margin="0,0,14,0">
+                <TextBlock Text="布局" Style="{StaticResource FieldLabel}"/>
+                <ComboBox x:Name="LayoutBox" Width="130" SelectionChanged="OnLayoutChanged"/>
+              </StackPanel>
+              <StackPanel Margin="0,0,14,0">
+                <TextBlock Text="字号" Style="{StaticResource FieldLabel}"/>
+                <ComboBox x:Name="DensityBox" Width="130" SelectionChanged="OnDensityChanged"/>
+              </StackPanel>
+              <StackPanel Margin="0,0,14,0">
+                <TextBlock Text="温度单位" Style="{StaticResource FieldLabel}"/>
+                <ComboBox x:Name="TemperatureBox" Width="120" SelectionChanged="OnTemperatureChanged"/>
+              </StackPanel>
+              <CheckBox x:Name="ShowIconCheck" Content="显示图标" Checked="OnAppearanceChanged" Unchecked="OnAppearanceChanged"/>
+              <CheckBox x:Name="AutoShrinkCheck" Content="空间不足时自动缩小" Checked="OnAppearanceChanged" Unchecked="OnAppearanceChanged"/>
+              <CheckBox x:Name="ColorizeCheck" Content="按温度阈值着色" Checked="OnAppearanceChanged" Unchecked="OnAppearanceChanged"/>
+            </WrapPanel>
+            <TextBlock Text="任务栏位置与常驻行为" Style="{StaticResource SectionTitle}"/>
+            <WrapPanel>
+              <StackPanel Margin="0,0,14,0">
+                <TextBlock Text="位置" Style="{StaticResource FieldLabel}"/>
+                <ComboBox x:Name="CornerBox" Width="130" SelectionChanged="OnPositionChanged"/>
+              </StackPanel>
+              <StackPanel Margin="0,0,14,0">
+                <TextBlock Text="显示器" Style="{StaticResource FieldLabel}"/>
+                <ComboBox x:Name="MonitorBox" Width="260" SelectionChanged="OnPositionChanged"/>
+              </StackPanel>
+            </WrapPanel>
+            <WrapPanel>
+              <CheckBox x:Name="VisibleCheck" Content="在任务栏显示" Checked="OnBehaviorChanged" Unchecked="OnBehaviorChanged"/>
+              <CheckBox x:Name="FullscreenCheck" Content="全屏时自动隐藏" Checked="OnBehaviorChanged" Unchecked="OnBehaviorChanged"/>
+              <CheckBox x:Name="StartupCheck" Content="登录后自动启动" Checked="OnBehaviorChanged" Unchecked="OnBehaviorChanged"/>
+            </WrapPanel>
+            <TextBlock x:Name="SettingsNote" Style="{StaticResource Muted}" Margin="0,10,0,0"
+                       Text="显示直接嵌入任务栏；空间不足时先尝试单行，再尝试图标加主值。透明空白区域的点击交给任务栏。"/>
+          </StackPanel>
+        </ScrollViewer>
+
+        <Grid x:Name="DiagnosticsPanel" Visibility="Collapsed" Margin="8,4,12,16">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="160"/>
+          </Grid.RowDefinitions>
+          <WrapPanel Grid.Row="0">
+            <Button Content="重新连接采集" Click="OnReconnect"/>
+            <Button Content="重新挂载显示" Click="OnRemount"/>
+            <Button Content="复制诊断" Click="OnCopyDiagnostics"/>
+            <Button Content="导出快照 JSON" Click="OnExportSnapshot"/>
+            <Button Content="打开日志目录" Click="OnOpenLogs"/>
+            <Button Content="刷新日志" Click="OnRefreshLogs"/>
+          </WrapPanel>
+          <TextBox x:Name="DiagnosticsText" Grid.Row="1" IsReadOnly="True" TextWrapping="Wrap"
+                   FontFamily="Consolas" FontSize="12" VerticalScrollBarVisibility="Auto"
+                   Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderBrush}" Margin="0,0,0,10"/>
+          <TextBlock Grid.Row="2" Text="服务日志与界面日志（尾部）" Style="{StaticResource Muted}" Margin="0,0,0,6"/>
+          <TextBox x:Name="LogText" Grid.Row="3" IsReadOnly="True" TextWrapping="NoWrap" AcceptsReturn="True"
+                   FontFamily="Consolas" FontSize="11" VerticalScrollBarVisibility="Auto"
+                   HorizontalScrollBarVisibility="Auto"
+                   Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderBrush}"/>
+        </Grid>
+      </Grid>
+    </Grid>
+
+    <Grid Grid.Row="2" Margin="22,8,22,12">
+      <TextBlock x:Name="FooterText" Style="{StaticResource Muted}" FontSize="11"/>
+    </Grid>
+  </Grid>
+</Window>

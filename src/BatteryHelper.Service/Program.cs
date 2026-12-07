@@ -18,9 +18,10 @@ internal static class Program
         Console.CancelKeyPress += (_, e) => { e.Cancel = true; stop.Cancel(); };
         try {
             if (args.Contains("--probe")) return await Probe(args, stop.Token);
+            if (args.Contains("--probe-sensors")) return await ProbeSensors(args, stop.Token);
             if (args.Contains("--watch-pipe")) return await WatchPipe(args, stop.Token);
             if (args.Contains("--console")) { using var server = new PowerServer(); await server.Run(stop.Token); return 0; }
-            Console.WriteLine("BatteryHelper.Service --probe [--seconds N] [--out file] | --watch-pipe | --console | --service");
+            Console.WriteLine("BatteryHelper.Service --probe [--seconds N] [--out file] | --probe-sensors [--seconds N] [--json] [--out file] | --watch-pipe | --console | --service");
             return 0;
         } catch (OperationCanceledException) { return 0; }
         catch (Exception error) { Console.Error.WriteLine($"{error.GetType().Name}: {error.Message}"); return 1; }
@@ -45,6 +46,39 @@ internal static class Program
         return 0;
     }
 
+    private static async Task<int> ProbeSensors(string[] args, CancellationToken token)
+    {
+        var json = args.Contains("--json");
+        using var sampler = new PowerSampler(message => Console.Error.WriteLine(message));
+        var timer = Stopwatch.StartNew();
+        PowerSnapshot? last = null;
+        while (timer.Elapsed.TotalSeconds < Seconds(args)) {
+            last = sampler.Read();
+            if (json) Console.WriteLine(JsonSerializer.Serialize(last));
+            await Task.Delay(1000, token);
+        }
+        if (last is null) return 1;
+        if (Option(args, "--out") is { } path) {
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
+            await File.WriteAllTextAsync(path, JsonSerializer.Serialize(last, new JsonSerializerOptions { WriteIndented = true }), token);
+        }
+        if (json) return 0;
+        Console.WriteLine($"Schema {last.SchemaVersion} · hardware {last.Hardware?.Length ?? 0} · sensors {last.Sensors?.Length ?? 0}");
+        foreach (var hardware in last.Hardware ?? [])
+            Console.WriteLine($"  {hardware.Role,-16} {hardware.Name}  [{hardware.Id}]");
+        Console.WriteLine();
+        Console.WriteLine($"{"HARDWARE",-24} {"SENSOR",-32} {"VALUE",12} {"UNIT",-6} {"AGE",6}");
+        foreach (var sensor in last.Sensors ?? [])
+            Console.WriteLine($"{sensor.HardwareId,-24} {sensor.Name,-32} {sensor.Value,12:F2} {sensor.Unit,-6} {Math.Max(0, (DateTimeOffset.UtcNow - sensor.SampledAt).TotalSeconds),6:F1}");
+        var missing = new List<string>();
+        if (last.CpuPower.Status != ReadingStatus.Available) missing.Add("CPU 功率");
+        if (last.GpuPower.Status != ReadingStatus.Available) missing.Add("GPU 功率");
+        if (last.CpuPackagePower?.Status != ReadingStatus.Available) missing.Add("CPU 封装");
+        if (missing.Count > 0) Console.WriteLine($"\nUnavailable: {string.Join(", ", missing)}");
+        return 0;
+    }
+
+
     private static async Task<int> WatchPipe(string[] args, CancellationToken token)
     {
         using var output = Option(args, "--out") is { } path ? new StreamWriter(path, false) : null;
@@ -64,6 +98,27 @@ internal static class Program
     }
 }
 
+internal static class ServiceLog
+{
+    private static readonly object Gate = new();
+    public static string LogPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+        "BatteryHelper", "service.log");
+
+    public static void Write(string message)
+    {
+        try {
+            lock (Gate) {
+                var directory = Path.GetDirectoryName(LogPath)!;
+                Directory.CreateDirectory(directory);
+                if (File.Exists(LogPath) && new FileInfo(LogPath).Length > 512 * 1024) {
+                    File.Move(LogPath, LogPath + ".previous", true);
+                }
+                File.AppendAllText(LogPath, $"{DateTimeOffset.Now:O} {message}\n");
+            }
+        } catch { }
+    }
+}
+
 internal sealed class PowerWindowsService : ServiceBase
 {
     private CancellationTokenSource? _stop;
@@ -72,12 +127,24 @@ internal sealed class PowerWindowsService : ServiceBase
     public PowerWindowsService() { ServiceName = "BatteryHelperPower"; CanHandlePowerEvent = true; }
     protected override void OnStart(string[] args)
     {
+        ServiceLog.Write("service started");
         _stop = new(); _server = new();
         _task = Task.Run(() => _server.Run(_stop.Token));
-        _task.ContinueWith(t => { Environment.Exit(1); }, TaskContinuationOptions.OnlyOnFaulted);
+        _task.ContinueWith(t => {
+            ServiceLog.Write($"service task faulted: {t.Exception?.GetBaseException().GetType().Name}: {t.Exception?.GetBaseException().Message}");
+            Environment.Exit(1);
+        }, TaskContinuationOptions.OnlyOnFaulted);
     }
-    protected override void OnStop() { _stop?.Cancel(); try { _task?.Wait(5000); } catch { } _server?.Dispose(); _stop?.Dispose(); }
-    protected override bool OnPowerEvent(PowerBroadcastStatus status) { _server?.Reset(); return true; }
+    protected override void OnStop()
+    {
+        ServiceLog.Write("service stopped");
+        _stop?.Cancel(); try { _task?.Wait(5000); } catch { } _server?.Dispose(); _stop?.Dispose();
+    }
+    protected override bool OnPowerEvent(PowerBroadcastStatus status)
+    {
+        ServiceLog.Write($"power event: {status}");
+        _server?.Reset(); return true;
+    }
 }
 
 internal sealed class PowerServer : IDisposable
@@ -122,17 +189,23 @@ internal sealed class PowerServer : IDisposable
     private async Task Serve(NamedPipeServerStream pipe, CancellationToken token)
     {
         _hub.AddClient();
+        ServiceLog.Write("client connected");
         try {
             using (pipe) using (var writer = new StreamWriter(pipe) { AutoFlush = true }) {
                 long version = -1;
                 while (!token.IsCancellationRequested && pipe.IsConnected) {
                     var current = await _hub.Next(version, token);
                     version = current.Version;
-                    await writer.WriteLineAsync(JsonSerializer.Serialize(current.Sample).AsMemory(), token);
+                    var payload = JsonSerializer.Serialize(current.Sample);
+                    if (payload.Length > Protocol.MaxMessageLength) {
+                        ServiceLog.Write($"snapshot too large: {payload.Length} chars; skipping");
+                        continue;
+                    }
+                    await writer.WriteLineAsync(payload.AsMemory(), token);
                 }
             }
         } catch (Exception error) when (error is IOException or OperationCanceledException or ObjectDisposedException) { }
-        finally { _hub.RemoveClient(); }
+        finally { _hub.RemoveClient(); ServiceLog.Write("client disconnected"); }
     }
 
     public void Reset() => _hub.Reset();
@@ -149,11 +222,12 @@ internal sealed class SampleHub : IDisposable
     private int _clients;
     private bool _reset;
     private PowerSampler? _sampler;
+    private long _lastPublishTicks = Environment.TickCount64;
     private static TaskCompletionSource NewSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
     private void Wake() { try { if (_wake.CurrentCount == 0) _wake.Release(); } catch (SemaphoreFullException) { } }
     public void AddClient() { Interlocked.Increment(ref _clients); Wake(); }
     public void RemoveClient() { Interlocked.Decrement(ref _clients); Wake(); }
-    public void Reset() { lock (_gate) _reset = true; Wake(); }
+    public void Reset() { lock (_gate) _reset = true; Volatile.Write(ref _lastPublishTicks, Environment.TickCount64); Wake(); }
 
     public async Task<(long Version, PowerSnapshot Sample)> Next(long version, CancellationToken token)
     {
@@ -169,6 +243,7 @@ internal sealed class SampleHub : IDisposable
 
     public async Task Run(CancellationToken token)
     {
+        var watchdog = Watchdog(token);
         try {
             while (!token.IsCancellationRequested) {
                 bool reset;
@@ -179,9 +254,13 @@ internal sealed class SampleHub : IDisposable
                 }
                 if (Volatile.Read(ref _clients) > 0) {
                     try {
-                        if (_sampler is null) { _sampler = new(); _sampler.Changed += Wake; }
+                        if (_sampler is null) {
+                            _sampler = new PowerSampler(ServiceLog.Write);
+                            _sampler.Changed += Wake;
+                        }
                         Publish(_sampler.Read());
                     } catch (Exception error) {
+                        ServiceLog.Write($"sampling failed: {error.GetType().Name}: {error.Message}");
                         Publish(PowerSnapshot.Empty($"采集暂时不可用（{error.GetType().Name}），正在重试。"));
                         _sampler?.Dispose(); _sampler = null;
                     }
@@ -189,12 +268,35 @@ internal sealed class SampleHub : IDisposable
                 await _wake.WaitAsync(1000, token);
             }
         } catch (OperationCanceledException) { }
-        finally { _sampler?.Dispose(); _sampler = null; }
+        finally {
+            _sampler?.Dispose(); _sampler = null;
+            try { await watchdog; } catch (OperationCanceledException) { }
+        }
+    }
+
+    private async Task Watchdog(CancellationToken token)
+    {
+        while (!token.IsCancellationRequested) {
+            try { await Task.Delay(5000, token); } catch (OperationCanceledException) { return; }
+            if (Volatile.Read(ref _clients) <= 0) {
+                Volatile.Write(ref _lastPublishTicks, Environment.TickCount64);
+                continue;
+            }
+            var age = Environment.TickCount64 - Volatile.Read(ref _lastPublishTicks);
+            if (age > 45_000) {
+                ServiceLog.Write($"watchdog: no snapshot published for {age} ms; restarting service");
+                Environment.Exit(1);
+            }
+        }
     }
 
     private void Publish(PowerSnapshot sample)
     {
-        lock (_gate) { _sample = sample; _version++; _updated.TrySetResult(); _updated = NewSignal(); }
+        lock (_gate) {
+            _sample = sample; _version++;
+            _updated.TrySetResult(); _updated = NewSignal();
+            Volatile.Write(ref _lastPublishTicks, Environment.TickCount64);
+        }
     }
     public void Dispose() { _sampler?.Dispose(); }
 }

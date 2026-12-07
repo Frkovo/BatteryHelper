@@ -2,6 +2,7 @@ using System.Drawing;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 using System.Text;
+using BatteryHelper.Core;
 
 namespace BatteryHelper.App;
 
@@ -19,6 +20,7 @@ internal static class Native
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hwnd, out Rect rect);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
     [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hwnd);
     [DllImport("user32.dll")] public static extern IntPtr GetParent(IntPtr hwnd);
     [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(Point point);
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hwnd, int command);
@@ -29,6 +31,10 @@ internal static class Native
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] public static extern IntPtr GetWindowLongPtr(IntPtr hwnd, int index);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int width, int height, uint flags);
+    public const uint SwpNoSize = 0x1, SwpNoMove = 0x2, SwpNoZOrder = 0x4, SwpNoActivate = 0x10, SwpShowWindow = 0x40;
+    public const uint GwHwndPrev = 3;
+    [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr hwnd, uint command);
+    public static uint ProcessOf(IntPtr hwnd) => GetWindowThreadProcessId(hwnd, out var process) == 0 ? 0 : process;
     [StructLayout(LayoutKind.Sequential)] private struct SurfaceSize { public int Width, Height; }
     [StructLayout(LayoutKind.Sequential, Pack = 1)] private struct Blend { public byte Operation, Flags, Alpha, Format; }
     [StructLayout(LayoutKind.Sequential)] private struct BitmapHeader {
@@ -101,11 +107,65 @@ internal static class Native
     [DllImport("user32.dll")] public static extern IntPtr MonitorFromPoint(Point point, uint flags);
     public static string ClassName(IntPtr hwnd) { var text = new StringBuilder(256); GetClassName(hwnd, text, text.Capacity); return text.ToString(); }
 
-    public static bool IsFullscreen(Rectangle monitor)
+    // Shell surfaces (Start, Search, Task View, Alt+Tab, input switcher, widgets, lock)
+    // cover the whole monitor while the taskbar stays usable; they are not full-screen apps.
+    private static readonly HashSet<string> ShellClasses = new(StringComparer.Ordinal) {
+        "Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd", "Windows.UI.Core.CoreWindow",
+        "XamlExplorerHostIslandWindow", "ForegroundStaging", "MultitaskingViewFrame", "TaskSwitcherWnd",
+        "TopLevelWindowForOverflowXamlIsland", "NotifyIconOverflowWindow", "Shell_InputSwitchTopLevelWindow",
+        "LockScreenControllerProxyWindow", "Windows.Internal.Shell.TabProxyWindow",
+    };
+    private static readonly HashSet<string> ShellProcesses = new(StringComparer.OrdinalIgnoreCase) {
+        "explorer", "StartMenuExperienceHost", "SearchHost", "SearchApp", "SearchUI", "ShellExperienceHost",
+        "ShellHost", "TextInputHost", "LockApp", "Widgets", "WidgetBoard", "ScreenClippingHost",
+    };
+    private static readonly Dictionary<uint, string> ProcessNames = new();
+    [DllImport("shell32.dll")] private static extern int SHQueryUserNotificationState(out int state);
+
+    public static bool IsFullscreen(Rectangle monitor) => FullscreenCandidate(monitor) is not null;
+
+    /// <summary>The foreground window when it is a real full-screen app on this monitor, else null.</summary>
+    public static (string Class, string Process)? FullscreenCandidate(Rectangle monitor)
     {
         var foreground = GetForegroundWindow();
-        if (foreground == IntPtr.Zero || !IsWindowVisible(foreground) || !GetWindowRect(foreground, out var rect)) return false;
-        if (ClassName(foreground) is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd") return false;
-        return rect.Left <= monitor.Left && rect.Top <= monitor.Top && rect.Right >= monitor.Right && rect.Bottom >= monitor.Bottom;
+        if (foreground == IntPtr.Zero || !IsWindowVisible(foreground) || IsIconic(foreground) || !GetWindowRect(foreground, out var rect)) return null;
+        if (!(rect.Left <= monitor.Left && rect.Top <= monitor.Top && rect.Right >= monitor.Right && rect.Bottom >= monitor.Bottom)) return null;
+        var className = ClassName(foreground);
+        if (ShellClasses.Contains(className)) return null;
+        GetWindowThreadProcessId(foreground, out var processId);
+        if (processId == 0 || processId == (uint)Environment.ProcessId) return null;
+        var process = ProcessName(processId);
+        if (ShellProcesses.Contains(process)) return null;
+        // Windows' own judgement (the one Focus Assist uses) vetoes anything it does
+        // not consider full-screen: QUNS_BUSY, QUNS_RUNNING_D3D_FULL_SCREEN, QUNS_PRESENTATION_MODE.
+        if (SHQueryUserNotificationState(out var state) == 0 && state is not (2 or 3 or 4)) return null;
+        return (className, process);
+    }
+
+    private static string ProcessName(uint processId)
+    {
+        lock (ProcessNames) {
+            if (ProcessNames.TryGetValue(processId, out var cached)) return cached;
+            string name;
+            try { using var process = System.Diagnostics.Process.GetProcessById((int)processId); name = process.ProcessName; }
+            catch (Exception error) when (error is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception) { name = ""; }
+            if (ProcessNames.Count > 256) ProcessNames.Clear();
+            ProcessNames[processId] = name;
+            return name;
+        }
+    }
+
+    public static object? FullscreenWindowInfo(Rectangle monitor)
+    {
+        var foreground = GetForegroundWindow();
+        if (foreground == IntPtr.Zero || !GetWindowRect(foreground, out var rect)) return null;
+        var title = new StringBuilder(256); GetWindowText(foreground, title, title.Capacity);
+        GetWindowThreadProcessId(foreground, out var processId);
+        var fullscreen = IsFullscreen(monitor);
+        return new {
+            Class = ClassName(foreground), Title = title.ToString(), ProcessId = (int)processId,
+            Bounds = new PixelRect(rect.Left, rect.Top, rect.Right, rect.Bottom), Fullscreen = fullscreen,
+            Visible = IsWindowVisible(foreground), Minimized = IsIconic(foreground), OwnProcess = processId == (uint)Environment.ProcessId,
+        };
     }
 }

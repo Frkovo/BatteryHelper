@@ -123,7 +123,8 @@ internal static class AutoStart
             if (enabled) folder.RegisterTask(name, StartupTaskDefinition.Create(Environment.ProcessPath!, sid), 6, sid, null, 3, null);
             else {
                 try { folder.GetTask(name); folder.DeleteTask(name, 0); }
-                catch (System.Runtime.InteropServices.COMException error) when (error.HResult == unchecked((int)0x80070002)) { }
+                // Late-bound COM maps ERROR_FILE_NOT_FOUND to FileNotFoundException, not COMException.
+                catch (Exception error) when (error.HResult == unchecked((int)0x80070002)) { }
             }
             // Migrate the old Run entry only after the task was successfully configured.
             using var run = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", true);

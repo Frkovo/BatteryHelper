@@ -1,4 +1,4 @@
-param([string]$Output='artifacts\dist\BatteryHelper-Source-1.0.3.zip')
+param([string]$Output='artifacts\dist\BatteryHelper-Source-1.1.1.zip')
 $ErrorActionPreference='Stop'
 $taskRoot=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $taskDestination=[IO.Path]::GetFullPath((Join-Path $taskRoot $Output))
